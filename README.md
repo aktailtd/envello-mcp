@@ -83,7 +83,7 @@ The server exits with an error on stderr if `ENVELLO_API_KEY` is missing, if a v
 
 An agent reads untrusted text: web pages, emails, tickets. A prompt injection in any of it can ask the agent to send mail. With a live key, that mail goes out from your verified domain. Two things limit the damage.
 
-**Use a sending-only key.** Create the key with `sending_access` in the dashboard, not full access. It can send and look up an email by id (`send_email`, `get_email`) and nothing else on the account. `list_domains` then returns an error, which is expected.
+**Use a sending-only key.** Create the key with `sending_access` in the dashboard, not full access. It is restricted to sending, so a leaked key can't read or change the rest of your account. `list_domains` then returns an error, which is expected.
 
 **Set allowlists.** Both take a comma-separated list. Each entry is an exact address (`alerts@yourdomain.com`) or a whole domain (`@yourdomain.com`). Matching ignores case. A domain entry covers that domain only, not its subdomains: `@yourdomain.com` does not match `a@mail.yourdomain.com`.
 
