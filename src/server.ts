@@ -1,6 +1,7 @@
 import { createRequire } from "node:module";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
+import { checkSendAllowed, type SendAllowlist } from "./allowlist.js";
 import type { EnvelloClient, KeyMode } from "./client.js";
 import { toToolResult, type ToolResult } from "./results.js";
 
@@ -50,7 +51,7 @@ const SEND_EMAIL_DESCRIPTION =
   "Returns the email id and status; use get_email to check delivery later. Test, development and staging keys do not deliver to real mailboxes. " +
   "If you retry after an error or timeout, pass the same idempotency_key.";
 
-export function createServer(client: EnvelloClient, mode: KeyMode): McpServer {
+export function createServer(client: EnvelloClient, mode: KeyMode, allowlist: SendAllowlist = {}): McpServer {
   const server = new McpServer({ name: SERVER_NAME, version: SERVER_VERSION });
 
   server.registerTool(
@@ -60,8 +61,14 @@ export function createServer(client: EnvelloClient, mode: KeyMode): McpServer {
       description: SEND_EMAIL_DESCRIPTION,
       inputSchema: sendEmailInputShape,
     },
-    async ({ idempotency_key, ...email }): Promise<ToolResult> =>
-      toToolResult(await client.sendEmail(email, idempotency_key), mode),
+    async ({ idempotency_key, ...email }): Promise<ToolResult> => {
+      // Checked before the API call so a refused send never leaves the machine.
+      const refusal = checkSendAllowed(email, allowlist);
+      if (refusal !== undefined) {
+        return { content: [{ type: "text", text: `Send refused by this server's allowlist: ${refusal}` }], isError: true };
+      }
+      return toToolResult(await client.sendEmail(email, idempotency_key), mode);
+    },
   );
 
   server.registerTool(

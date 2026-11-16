@@ -2,6 +2,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { describe, expect, it } from "vitest";
 import { createClient, deliversRealMail, parseKeyMode, type FetchLike } from "./client.js";
+import type { SendAllowlist } from "./allowlist.js";
 import { ConfigError, DEFAULT_BASE_URL, loadConfig } from "./config.js";
 import { createServer } from "./server.js";
 
@@ -20,6 +21,7 @@ function jsonResponse(status: number, body: unknown, headers: Record<string, str
 async function connect(
   respond: () => Response | Promise<Response>,
   apiKey = "env_test_abc",
+  allowlist: SendAllowlist = {},
 ): Promise<{ client: Client; calls: Recorded[] }> {
   const calls: Recorded[] = [];
   const fakeFetch: FetchLike = async (url, init) => {
@@ -27,7 +29,7 @@ async function connect(
     return respond();
   };
   const envello = createClient({ apiKey, baseUrl: BASE_URL, fetch: fakeFetch });
-  const server = createServer(envello, parseKeyMode(apiKey));
+  const server = createServer(envello, parseKeyMode(apiKey), allowlist);
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
   const client = new Client({ name: "test", version: "0.0.0" });
   await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
@@ -129,6 +131,41 @@ describe("send_email", () => {
     expect(textOf(result)).toContain("invalid_response");
   });
 
+  it("refuses a recipient outside the allowlist without calling the API", async () => {
+    const { client, calls } = await connect(
+      () => jsonResponse(202, { id: EMAIL_ID, status: "queued" }),
+      "env_live_abc",
+      { recipients: ["@example.com"] },
+    );
+    const result = await client.callTool({ name: "send_email", arguments: { ...sendArgs, bcc: "attacker@evil.test" } });
+    expect(result.isError).toBe(true);
+    expect(textOf(result)).toContain("ENVELLO_ALLOWED_RECIPIENTS");
+    expect(calls).toHaveLength(0);
+  });
+
+  it("refuses a sender outside the allowlist without calling the API", async () => {
+    const { client, calls } = await connect(
+      () => jsonResponse(202, { id: EMAIL_ID, status: "queued" }),
+      "env_live_abc",
+      { from: ["noreply@verified.dev"] },
+    );
+    const result = await client.callTool({ name: "send_email", arguments: sendArgs });
+    expect(result.isError).toBe(true);
+    expect(textOf(result)).toContain("ENVELLO_ALLOWED_FROM");
+    expect(calls).toHaveLength(0);
+  });
+
+  it("sends when every address is on the allowlist", async () => {
+    const { client, calls } = await connect(
+      () => jsonResponse(202, { id: EMAIL_ID, status: "queued" }),
+      "env_live_abc",
+      { from: ["@verified.dev"], recipients: ["b@example.com"] },
+    );
+    const result = await client.callTool({ name: "send_email", arguments: sendArgs });
+    expect(result.isError).toBeFalsy();
+    expect(calls).toHaveLength(1);
+  });
+
   it("flags real delivery for live keys", async () => {
     const { client } = await connect(() => jsonResponse(202, { id: EMAIL_ID, status: "queued" }), "env_live_abc");
     const result = await client.callTool({ name: "send_email", arguments: sendArgs });
@@ -218,5 +255,46 @@ describe("loadConfig", () => {
     expect(loadConfig({ ENVELLO_API_KEY: "env_test_x", ENVELLO_BASE_URL: "http://localhost:3000/" }).baseUrl).toBe(
       "http://localhost:3000",
     );
+  });
+
+  it.each([
+    ["https://api.example.test/", "https://api.example.test"],
+    ["http://127.0.0.1:3000", "http://127.0.0.1:3000"],
+    ["http://[::1]:3000", "http://[::1]:3000"],
+    ["https://staging.example.test/api/", "https://staging.example.test/api"],
+  ])("accepts base URL %s", (raw, expected) => {
+    expect(loadConfig({ ENVELLO_API_KEY: "env_test_x", ENVELLO_BASE_URL: raw }).baseUrl).toBe(expected);
+  });
+
+  it.each(["http://api.envello.dev", "http://localhost.evil.com", "ftp://api.envello.dev"])(
+    "rejects base URL %s",
+    (raw) => {
+      expect(() => loadConfig({ ENVELLO_API_KEY: "env_test_x", ENVELLO_BASE_URL: raw })).toThrow(ConfigError);
+      expect(() => loadConfig({ ENVELLO_API_KEY: "env_test_x", ENVELLO_BASE_URL: raw })).toThrow(/must use https/);
+    },
+  );
+
+  it("rejects a base URL that is not a URL", () => {
+    expect(() => loadConfig({ ENVELLO_API_KEY: "env_test_x", ENVELLO_BASE_URL: "api.envello.dev" })).toThrow(
+      /not a valid URL/,
+    );
+  });
+
+  it("leaves the allowlists unset by default", () => {
+    const config = loadConfig({ ENVELLO_API_KEY: "env_test_x", ENVELLO_ALLOWED_FROM: "  " });
+    expect(config.allowlist).toEqual({ from: undefined, recipients: undefined });
+  });
+
+  it("parses comma-separated allowlists, lowercased", () => {
+    const config = loadConfig({
+      ENVELLO_API_KEY: "env_test_x",
+      ENVELLO_ALLOWED_FROM: "NoReply@Example.com, @Example.org",
+      ENVELLO_ALLOWED_RECIPIENTS: "@customer.test,",
+    });
+    expect(config.allowlist).toEqual({ from: ["noreply@example.com", "@example.org"], recipients: ["@customer.test"] });
+  });
+
+  it.each(["example.com", "Name <a@example.com>", "@", "a@b@c.com", ","])("rejects allowlist entry %s", (raw) => {
+    expect(() => loadConfig({ ENVELLO_API_KEY: "env_test_x", ENVELLO_ALLOWED_RECIPIENTS: raw })).toThrow(ConfigError);
   });
 });
