@@ -36,7 +36,7 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/Bergblumestudio/envello-mcp.git"
+    "url": "git+https://github.com/aktailtd/envello-mcp.git"
   },
   "scripts": {
     "build": "rm -rf dist && tsc -p tsconfig.build.json && chmod +x dist/index.js",
