@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { USER_AGENT } from "./version.js";
 
 export type KeyMode = "test" | "development" | "staging" | "live" | "production" | "unknown";
 
@@ -143,6 +144,7 @@ export function createClient(options: EnvelloClientOptions): EnvelloClient {
     const headers: Record<string, string> = {
       Authorization: `Bearer ${options.apiKey}`,
       Accept: "application/json",
+      "User-Agent": USER_AGENT,
       ...extra.headers,
     };
     const init: RequestInit = { method, headers };
