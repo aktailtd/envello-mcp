@@ -10,7 +10,7 @@ import { createServer, SERVER_VERSION } from "./server.js";
 async function main(): Promise<void> {
   const config = loadConfig(process.env);
   const client = createClient({ apiKey: config.apiKey, baseUrl: config.baseUrl });
-  const server = createServer(client, config.mode);
+  const server = createServer(client, config.mode, config.allowlist);
   await server.connect(new StdioServerTransport());
   console.error(`envello-mcp ${SERVER_VERSION} ready. API: ${config.baseUrl}. Key mode: ${describeMode(config.mode)}.`);
 }

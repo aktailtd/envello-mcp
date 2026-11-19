@@ -74,8 +74,32 @@ Envello is for transactional mail only. No bulk or marketing sends.
 | --- | --- | --- |
 | `ENVELLO_API_KEY` | Yes | none |
 | `ENVELLO_BASE_URL` | No | `https://api.envello.dev` |
+| `ENVELLO_ALLOWED_FROM` | No | unset (any `from`) |
+| `ENVELLO_ALLOWED_RECIPIENTS` | No | unset (any recipient) |
 
-The server exits with an error on stderr if `ENVELLO_API_KEY` is missing. The key is never logged.
+The server exits with an error on stderr if `ENVELLO_API_KEY` is missing, if a variable below is malformed, or if `ENVELLO_BASE_URL` is not https. Plain http is only accepted for `localhost`, `127.0.0.1` and `[::1]`, because every request carries your API key. The key is never logged.
+
+### Lock down what the agent can send
+
+An agent reads untrusted text: web pages, emails, tickets. A prompt injection in any of it can ask the agent to send mail. With a live key, that mail goes out from your verified domain. Two things limit the damage.
+
+**Use a sending-only key.** Create the key with `sending_access` in the dashboard, not full access. It is restricted to sending, so a leaked key can't read or change the rest of your account. `list_domains` then returns an error, which is expected.
+
+**Set allowlists.** Both take a comma-separated list. Each entry is an exact address (`alerts@yourdomain.com`) or a whole domain (`@yourdomain.com`). Matching ignores case. A domain entry covers that domain only, not its subdomains: `@yourdomain.com` does not match `a@mail.yourdomain.com`.
+
+- `ENVELLO_ALLOWED_FROM` checks `from`.
+- `ENVELLO_ALLOWED_RECIPIENTS` checks every `to`, `cc` and `bcc` address.
+- `reply_to`, once either list is set, must be on one of them.
+
+`Name <address>` is accepted. Anything that could hide a second address (commas, extra angle brackets, an `@` in the display name) is refused. A refused send returns a tool error and never reaches the API. Unset means no restriction.
+
+```json
+"env": {
+  "ENVELLO_API_KEY": "env_live_...",
+  "ENVELLO_ALLOWED_FROM": "alerts@yourdomain.com",
+  "ENVELLO_ALLOWED_RECIPIENTS": "@yourdomain.com,oncall@partner.example"
+}
+```
 
 ## Errors
 
